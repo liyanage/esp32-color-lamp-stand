@@ -15,11 +15,14 @@ import tempfile
 import tomllib
 import zipfile
 
+from check_pinout import check_pinout
+
 
 PCB_DIR = Path(__file__).resolve().parents[1]
 PROJECT_NAME = "esp32-color-lamp-stand"
 SCHEMATIC = PCB_DIR / f"{PROJECT_NAME}.kicad_sch"
 BOARD = PCB_DIR / f"{PROJECT_NAME}.kicad_pcb"
+PINOUT = PCB_DIR / "pinout.toml"
 DEFAULT_OUTPUT = PCB_DIR / "manufacturing" / "jlcpcb"
 DEFAULT_REPORT_OUTPUT = PCB_DIR / "manufacturing" / "reports"
 JLCPCB_PLACEMENT_OFFSETS = PCB_DIR / "jlcpcb-placement-offsets.toml"
@@ -52,15 +55,50 @@ def find_kicad_cli() -> str:
 
 
 def run(command: list[str]) -> None:
-    print("+ " + " ".join(command))
+    print("+ " + " ".join(command), flush=True)
     subprocess.run(command, check=True, shell=False)
 
 
-def check_project(kicad_cli: str, report_dir: Path) -> None:
+def export_pinout_inputs(kicad_cli: str, work_dir: Path) -> tuple[Path, Path]:
+    schematic_xml = work_dir / "schematic.xml"
+    board_xml = work_dir / "board.xml"
+
+    run(
+        [
+            kicad_cli,
+            "sch",
+            "export",
+            "netlist",
+            "--format",
+            "kicadxml",
+            "--output",
+            str(schematic_xml),
+            str(SCHEMATIC),
+        ]
+    )
+    run(
+        [
+            kicad_cli,
+            "pcb",
+            "export",
+            "ipc2581",
+            "--output",
+            str(board_xml),
+            str(BOARD),
+        ]
+    )
+    return schematic_xml, board_xml
+
+
+def check_project(kicad_cli: str, report_dir: Path, work_dir: Path) -> None:
     report_dir.mkdir(parents=True, exist_ok=True)
     erc_report = report_dir / "erc.rpt"
     drc_report = report_dir / "drc.rpt"
+    pin_report = report_dir / "pinout.md"
 
+    pin_report.unlink(missing_ok=True)
+    schematic_xml, board_xml = export_pinout_inputs(kicad_cli, work_dir)
+    check_pinout(PINOUT, schematic_xml, board_xml, pin_report)
     run(
         [
             kicad_cli,
@@ -404,7 +442,7 @@ def main() -> int:
     kicad_cli = find_kicad_cli()
     with tempfile.TemporaryDirectory(prefix="esp32-lamp-manufacturing-") as temporary:
         work_dir = Path(temporary)
-        check_project(kicad_cli, arguments.report_output)
+        check_project(kicad_cli, arguments.report_output, work_dir)
         if arguments.command == "check":
             print("ERC and DRC passed")
             return 0

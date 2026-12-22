@@ -1,0 +1,151 @@
+# Reviewed against package drawings and circuit intent. Never regenerate from KiCad.
+# Each numbered pad lists the datasheet function, expected net and (if different)
+# KiCad symbol name. An empty name means the symbol uses a graphic for that pin.
+# NC requires a separate, intentionally unconnected net.
+
+[U5]
+part = "TPS22975DSGR"
+lcsc = "C524777"
+footprint = "Package_SON:Texas_DSG0008A_WSON-8-1EP_2x2mm_P0.5mm_EP0.9x1.6mm"
+source = "https://www.ti.com/lit/ds/symlink/tps22975.pdf#page=3"
+# TI SLVSDD0B §6, DSG top view. KiCad numbers the exposed thermal pad 9.
+[U5.pins]
+1 = ["VIN",   "/+5V"]
+2 = ["VIN",   "/+5V"]
+3 = ["ON",    "/+3V3"]
+4 = ["VBIAS", "/+5V"]
+5 = ["GND",   "GND"]
+6 = ["CT",    "/TPS_CT"]
+7 = ["VOUT",  "/LED_5V"]
+8 = ["VOUT",  "/LED_5V"]
+9 = ["EP",    "GND", "GND"]
+
+[U1]
+part = "ESP32-S3-WROOM-1-N8R8"
+lcsc = "C2913201"
+footprint = "RF_Module:ESP32-S3-WROOM-1"
+source = "https://documentation.espressif.com/esp32-s3-wroom-1_wroom-1u_datasheet_en.pdf#page=10"
+# Espressif figure 3-1 and table 3-1, pp. 10–12. N8R8 uses IO35–IO37 internally.
+[U1.pins]
+1  = ["GND",  "GND"]
+2  = ["3V3",  "/+3V3"]
+3  = ["EN",   "/EN"]
+4  = ["IO4",  "/CC1_ADC"]
+5  = ["IO5",  "/CC2_ADC"]
+6  = ["IO6",  "NC"]
+7  = ["IO7",  "NC"]
+8  = ["IO15", "NC"]
+9  = ["IO16", "NC"]
+10 = ["IO17", "NC"]
+11 = ["IO18", "NC"]
+12 = ["IO8",  "NC"]
+13 = ["IO19", "/USB_D-", "USB_D-"]
+14 = ["IO20", "/USB_D+", "USB_D+"]
+15 = ["IO3",  "NC"]
+16 = ["IO46", "NC"]
+17 = ["IO9",  "NC"]
+18 = ["IO10", "NC"]
+19 = ["IO11", "NC"]
+20 = ["IO12", "NC"]
+21 = ["IO13", "/LED_CPU"]
+22 = ["IO14", "NC"]
+23 = ["IO21", "NC"]
+24 = ["IO47", "NC"]
+25 = ["IO48", "NC"]
+26 = ["IO45", "NC"]
+27 = ["IO0",  "/BOOT"]
+28 = ["IO35", "NC"]
+29 = ["IO36", "NC"]
+30 = ["IO37", "NC"]
+31 = ["IO38", "NC"]
+32 = ["IO39", "NC"]
+33 = ["IO40", "NC"]
+34 = ["IO41", "NC"]
+35 = ["IO42", "NC"]
+36 = ["RXD0", "NC"]
+37 = ["TXD0", "NC"]
+38 = ["IO2",  "NC"]
+39 = ["IO1",  "NC"]
+40 = ["GND",  "GND"]
+41 = ["EPAD", "GND", "GND"]
+
+[U2]
+part = "USBLC6-2SC6"
+lcsc = "C7519"
+footprint = "Package_TO_SOT_SMD:SOT-23-6"
+source = "https://www.st.com/resource/en/datasheet/usblc6-2.pdf#page=1"
+# ST DS4260, top view. Channel 1 carries D+ and channel 2 carries D-.
+[U2.pins]
+1 = ["I/O1", "/USB_CONN_D+"]
+2 = ["GND",  "GND"]
+3 = ["I/O2", "/USB_CONN_D-"]
+4 = ["I/O2", "/USB_PROT_D-"]
+5 = ["VBUS", "/+5V"]
+6 = ["I/O1", "/USB_PROT_D+"]
+
+[U3]
+part = "AP2112K-3.3TRG1"
+lcsc = "C23380830"
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+source = "https://datasheet.lcsc.com/datasheet/pdf/6334215d19505e864d16d9e12e383172.pdf?productCode=C23380830#page=2"
+# C23380830 is TECH PUBLIC. Its SOT23-5 pinout matches the Diodes part
+# named in KiCad (https://www.diodes.com/datasheet/download/AP2112.pdf#page=1).
+[U3.pins]
+1 = ["VIN",  "/+5V"]
+2 = ["GND",  "GND"]
+3 = ["EN",   "/+5V"]
+4 = ["NC",   "NC"]
+5 = ["VOUT", "/+3V3"]
+
+[U4]
+part = "74AHCT1G125W5-7"
+lcsc = "C842287"
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+source = "https://www.diodes.com/datasheet/download/74AHCT1G125.pdf#page=1"
+# Diodes DS35186, SOT25 top view and pin descriptions, pp. 1–2.
+[U4.pins]
+1 = ["/OE", "GND",           ""]
+2 = ["A",   "/LED_CPU",      ""]
+3 = ["GND", "GND"]
+4 = ["Y",   "/LED_BUFFERED", ""]
+5 = ["VCC", "/LED_5V"]
+
+[J1]
+part = "TYPE-C-31-M-12"
+lcsc = "C165948"
+footprint = "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12"
+source = "https://www.hestore.eu/en/prod_getfile.php?id=21618#page=2"
+# HRO component-side drawing and pin table. All four shield tabs share SH.
+[J1.pins]
+A1  = ["GND",  "GND"]
+A4  = ["VBUS", "/+5V"]
+A5  = ["CC1",  "/CC1"]
+A6  = ["DP1",  "/USB_CONN_D+", "D+"]
+A7  = ["DN1",  "/USB_CONN_D-", "D-"]
+A8  = ["SBU1", "NC"]
+A9  = ["VBUS", "/+5V"]
+A12 = ["GND",  "GND"]
+B1  = ["GND",  "GND"]
+B4  = ["VBUS", "/+5V"]
+B5  = ["CC2",  "/CC2"]
+B6  = ["DP2",  "/USB_CONN_D+", "D+"]
+B7  = ["DN2",  "/USB_CONN_D-", "D-"]
+B8  = ["SBU2", "NC"]
+B9  = ["VBUS", "/+5V"]
+B12 = ["GND",  "GND"]
+SH  = ["SHIELD", "GND"]
+
+[led_chain]
+part = "XL-5050RGBC-2812B-S"
+lcsc = "C22461793"
+footprint = "LED_SMD:LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm"
+source = "https://www.xinglight.cn/uploadfile/202512/0dae6341d91eeb7.pdf#page=11"
+# XINGLIGHT's C22461793 drawing uses XL-5050RGBC-WS2812B-S. Check each
+# two-pin link by its endpoints because KiCad can name it after either LED.
+count = 32
+input_net = "/LED_DIN"
+[led_chain.pins]
+1 = ["VDD", "/LED_5V"]
+2 = ["DO",  "next.4",     "DOUT"]
+3 = ["GND", "GND",        "VSS"]
+4 = ["DI",  "previous.2", "DIN"]

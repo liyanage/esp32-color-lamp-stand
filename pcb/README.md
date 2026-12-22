@@ -4,7 +4,7 @@ The KiCad project files and the project-local symbol library are the hardware
 sources. Edit the schematic in KiCad, update the PCB with `F8`, and route or
 refill zones in the PCB Editor.
 
-KiCad 10 and Python 3 are required. On macOS the exporter finds KiCad in
+KiCad 10 and Python 3.11 or newer are required. On macOS the exporter finds KiCad in
 `/Applications/KiCad`; elsewhere, put `kicad-cli` on `PATH` or set
 `KICAD_CLI`.
 
@@ -15,10 +15,33 @@ make check
 make manufacturing
 ```
 
-`make check` runs schematic ERC and PCB DRC, including schematic/PCB parity.
-Error-level violations block the command. The latest reports remain available
-in `manufacturing/reports/`, including when a check fails. Review warnings in
-KiCad before export.
+`make check` verifies the pin assignments below, then runs schematic ERC and
+PCB DRC, including schematic/PCB parity. Pin mismatches and error-level KiCad
+violations block export. Reports stay in `manufacturing/reports/`, including
+when a check fails. Review warnings in KiCad before export.
+
+## Pin assignments
+
+The checker compares two fresh KiCad exports against [pinout.toml](pinout.toml).
+The schematic netlist supplies symbol functions and connections. The PCB
+IPC-2581 export supplies the nets on numbered copper pads. The comparison runs
+offline and writes a per-pin table to `manufacturing/reports/pinout.md`.
+
+The table covers U1–U5, J1 and D1–D32. Each entry specifies the manufacturer's
+pin function, expected board net and an optional KiCad name. For example,
+U5 pin 4 must be VBIAS on `/+5V`. Calling it VIN would fail even though both
+functions use the same rail. Unused pins must be isolated. Each LED data link
+must join exactly the intended output and the next input.
+
+For a new or changed part, follow the [independent audit](../AGENTS.md#independent-pin-audit)
+and update the table by hand from the package drawing, pin table and intended
+circuit. The checker flags uncovered U, J and D references. Verify physical
+pad numbering, orientation and the cited datasheets separately before release.
+The [TPS22975 postmortem](TPS22975-POSTMORTEM.md) includes reusable review prompts.
+Run the regression tests from this directory with
+`python3 -m unittest discover -s tools`.
+
+## Manufacturing files
 
 `make manufacturing` performs the checks and writes these upload-ready files
 to `manufacturing/jlcpcb/`:
