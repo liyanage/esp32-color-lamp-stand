@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <stdbool.h>
 #include <math.h>
@@ -18,12 +19,14 @@
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "led_strip.h"
+#include "cnbc_quote.h"
 #include "pixel.h"
 #include "usb_source.h"
 #include "wifi_manager.h"
 
 // Test mode uses a random number instead of performing an HTTP request
 #define LED_TEST_MODE 0
+#define QUOTE_BODY_LIMIT 4096
 
 #define LED_DATA_GPIO 13
 
@@ -63,17 +66,10 @@ typedef struct application_data {
     led_strip_handle_t led_strip;
     TaskHandle_t data_query_task;
     bool timer_is_armed;
-    bool have_valid_value;
-    double value;
     pixel_color_t current_pixel_color;
 } application_data_t;
 
 static application_data_t application_data;
-
-typedef struct stock_data {
-    bool have_valid_value;
-    double value;
-} stock_data_t;
 
 /* prototypes */
 static void periodic_timer_callback(void* arg);
@@ -82,7 +78,6 @@ static void request_stock_data_update(application_data_t *app_data);
 static void initialize_led_strip(application_data_t *app_data);
 static void start_timer(application_data_t *app_data);
 static void stop_timer(application_data_t *app_data);
-esp_err_t _http_event_handle_nasdaq(esp_http_client_event_t *evt);
 static void update_led_strip(pixel_color_t pixel_color, led_strip_handle_t led_strip);
 static void update_led_strip_pixels(const pixel_color_t pixels[LED_COUNT],
                                     led_strip_handle_t led_strip);
@@ -92,7 +87,7 @@ static void show_usb_power_capability(usb_source_measurement_t measurement,
                                       led_strip_handle_t led_strip);
 static void show_firmware_version(led_strip_handle_t led_strip);
 void application_transition_to_state(application_state *current_state, application_state new_state);
-void get_stock_data_nasdaq(stock_data_t *stock_data);
+static bool fetch_quote(cnbc_quote_t *quote);
 
 static const char *LOG_TAG = "color-lamp-stand-app";
 static uint8_t maximum_led_brightness = 3;
@@ -298,26 +293,31 @@ static void data_query_task(void *arg)
 static void query_stock_data_and_update_led_strip(application_data_t *app_data) {
     ESP_LOGI(LOG_TAG, "Querying data");
 
-    stock_data_t data;
-    bzero(&data, sizeof(data));
-
+    cnbc_quote_t quote;
 #if LED_TEST_MODE
-    data.have_valid_value = true;
-    data.value = esp_random() % 2 ? -1.0 : 1.0;
+    quote = (cnbc_quote_t){.session = "test", .change = esp_random() % 2 ? -1.0 : 1.0};
+    bool valid = true;
 #else
-    get_stock_data_nasdaq(&data);
+    bool valid = fetch_quote(&quote);
 #endif
 
     pixel_color_t new_color = pixel_color_white;
-    if (data.have_valid_value) {
-        ESP_LOGI(LOG_TAG, "New value %f", data.value);
-        new_color = data.value < 0 ? pixel_color_red : pixel_color_green;
+    const char *color_name = "white";
+    if (valid) {
+        ESP_LOGI(LOG_TAG, "%s session=%s change=%+.4f", STOCK_SYMBOL, quote.session, quote.change);
+        if (quote.change < 0) {
+            new_color = pixel_color_red;
+            color_name = "red";
+        } else if (quote.change > 0) {
+            new_color = pixel_color_green;
+            color_name = "green";
+        }
     } else {
-        ESP_LOGE(LOG_TAG, "Unable to get valid value");
+        ESP_LOGW(LOG_TAG, "No valid quote for %s", STOCK_SYMBOL);
     }
 
     if (pixel_color_equal(app_data->current_pixel_color, new_color)) {
-        ESP_LOGI(LOG_TAG, "No value/color change, skipping LED update");
+        ESP_LOGI(LOG_TAG, "LEDs remain %s", color_name);
         return;
     }
 
@@ -332,7 +332,7 @@ static void query_stock_data_and_update_led_strip(application_data_t *app_data) 
     }
 
     app_data->current_pixel_color = new_color;
-
+    ESP_LOGI(LOG_TAG, "LEDs updated to %s", color_name);
 }
 
 static uint8_t apply_brightness(uint8_t channel, uint8_t brightness)
@@ -461,72 +461,66 @@ static void show_firmware_version(led_strip_handle_t led_strip)
     }
 }
 
-void get_stock_data_nasdaq(stock_data_t *stock_data) {
-    esp_http_client_config_t config = {
-        .url = "https://api.nasdaq.com/api/quote/AAPL/info?assetclass=stocks",
-        .event_handler = _http_event_handle_nasdaq,
-        .user_data = stock_data,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-    };
+typedef struct {
+    char body[QUOTE_BODY_LIMIT + 1];
+    size_t length;
+    bool overflow;
+} quote_response_t;
 
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-    esp_http_client_set_header(client, "Accept", "application/json, text/plain, */*");
-    esp_http_client_set_header(client, "Origin", "https://www.nasdaq.com");
-    esp_http_client_set_header(client, "Host", "api.nasdaq.com");
-    esp_http_client_set_header(client, "Referer", "https://www.nasdaq.com/market-activity/stocks/aapl/real-time");
-    esp_http_client_set_header(client, "Connection", "keep-alive");
-    esp_http_client_set_header(client, "User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.0.2 Safari/605.1.15");
-    esp_http_client_set_header(client, "Accept-Language", "en-us");
-
-    esp_err_t err = esp_http_client_perform(client);
-    if (err == ESP_OK) {
-        ESP_LOGI(LOG_TAG, "Status = %d, content_length = %d", esp_http_client_get_status_code(client), esp_http_client_get_content_length(client));
-    } else {
-        ESP_LOGE(LOG_TAG, "Error performing HTTP request: %d", err);
-    }
-    esp_http_client_cleanup(client);
-}
-
-esp_err_t _http_event_handle_nasdaq(esp_http_client_event_t *evt) {
-    stock_data_t *data = evt->user_data;
-
-    switch(evt->event_id) {
-        case HTTP_EVENT_HEADER_SENT:
-        case HTTP_EVENT_ON_HEADER:
-        case HTTP_EVENT_ON_HEADERS_COMPLETE:
-        case HTTP_EVENT_ON_STATUS_CODE:
-        case HTTP_EVENT_ON_CONNECTED:
-        case HTTP_EVENT_ON_FINISH:
-        case HTTP_EVENT_DISCONNECTED:
-        case HTTP_EVENT_REDIRECT:
-            break;
-
-        case HTTP_EVENT_ERROR:
-            ESP_LOGE(LOG_TAG, "HTTP_EVENT_ERROR");
-            break;
-        case HTTP_EVENT_ON_DATA:
-            ESP_LOGI(LOG_TAG, "HTTP_EVENT_ON_DATA, len=%d chunked=%d", evt->data_len, esp_http_client_is_chunked_response(evt->client));
-            ESP_LOGI(LOG_TAG, "%.*s\n", evt->data_len, (char*)evt->data);
-            if (!(data->have_valid_value)) {
-                char *match = memmem(evt->data, evt->data_len, "\"deltaIndicator\":", strlen("\"deltaIndicator\":"));
-                if (match) {
-                    bool up_match = memmem(evt->data, evt->data_len, "\"deltaIndicator\":\"up\"", strlen("\"deltaIndicator\":\"up\"")) != NULL;
-                    bool down_match = memmem(evt->data, evt->data_len, "\"deltaIndicator\":\"down\"", strlen("\"deltaIndicator\":\"down\"")) != NULL;
-                    if (up_match) {
-                        ESP_LOGI(LOG_TAG, "Found 'up' indicator");
-                        data->have_valid_value = true;
-                        data->value = 1.0;
-                    } else if (down_match) {
-                        ESP_LOGI(LOG_TAG, "Found 'down' indicator");
-                        data->have_valid_value = true;
-                        data->value = -1.0;
-                    } else {
-                        ESP_LOGE(LOG_TAG, "Unable to find 'up' or 'down' value:");
-                        ESP_LOGE(LOG_TAG, "%.*s", evt->data_len, (char*)evt->data);
-                    }
-                }                
-            }
-            break;
+static esp_err_t collect_quote(esp_http_client_event_t *event)
+{
+    if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0) {
+        quote_response_t *response = event->user_data;
+        size_t length = event->data_len;
+        if (length > QUOTE_BODY_LIMIT - response->length) {
+            response->overflow = true;
+        } else {
+            memcpy(response->body + response->length, event->data, length);
+            response->length += length;
+        }
     }
     return ESP_OK;
+}
+
+static bool fetch_quote(cnbc_quote_t *quote)
+{
+    // JSON fields can span multiple HTTP callbacks. Keep the bounded body off the task stack.
+    quote_response_t *response = calloc(1, sizeof(*response));
+    if (!response) {
+        ESP_LOGE(LOG_TAG, "Unable to allocate CNBC response buffer");
+        return false;
+    }
+
+    char user_agent[64];
+    snprintf(user_agent, sizeof(user_agent), "ColorLampStand/%s", esp_app_get_description()->version);
+    esp_http_client_config_t config = {
+        .url = "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol"
+               "?symbols=" STOCK_SYMBOL "&requestMethod=quick&noform=1&output=json&exthrs=1",
+        .user_agent = user_agent,
+        .event_handler = collect_quote,
+        .user_data = response,
+        .disable_auto_redirect = true,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (!client) {
+        ESP_LOGE(LOG_TAG, "Unable to initialize CNBC HTTP client");
+        free(response);
+        return false;
+    }
+
+    bool valid = false;
+    esp_err_t err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
+    if (err != ESP_OK) {
+        ESP_LOGE(LOG_TAG, "CNBC request failed: %s", esp_err_to_name(err));
+    } else if (status != 200 || response->overflow) {
+        ESP_LOGE(LOG_TAG, "CNBC HTTP %d%s", status, response->overflow ? " (body too large)" : "");
+    } else {
+        ESP_LOGI(LOG_TAG, "CNBC HTTP %d, %zu bytes", status, response->length);
+        valid = cnbc_parse_quote(response->body, quote);
+    }
+    esp_http_client_cleanup(client);
+    free(response);
+    return valid;
 }

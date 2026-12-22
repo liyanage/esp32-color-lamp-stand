@@ -1,9 +1,13 @@
 # Color Lamp Stand — User Guide
 
-This illuminated stand connects to Wi-Fi and uses its 32 LEDs to show whether
-a stock selected in the firmware is up or down: green for up, red for down, and
-white when no current value is available. The stock cannot currently be changed
-through the Wi-Fi setup page.
+This illuminated stand connects to Wi-Fi and checks Apple's stock (AAPL) on
+CNBC every five minutes. Its 32 LEDs glow green for a gain, red for a loss,
+and white when the price is unchanged or a quote is unavailable.
+
+During regular trading, the lamp shows the regular session's change. Outside
+regular hours, it shows the pre-market or after-hours change when available,
+falling back to the regular session's change. The stock is selected in the
+firmware and cannot be changed through the Wi-Fi setup page.
 
 This is the default behavior, but you could modify the software to do something
 completely different or custom with the LEDs and the Internet connection.
