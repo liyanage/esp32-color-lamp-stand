@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdbool.h>
 #include <math.h>
 
@@ -20,6 +21,7 @@
 #include "esp_crt_bundle.h"
 #include "led_strip.h"
 #include "cnbc_quote.h"
+#include "quote_schedule.h"
 #include "pixel.h"
 #include "usb_source.h"
 #include "wifi_manager.h"
@@ -62,40 +64,37 @@ char *application_state_label_for_value(application_state state) {
 /* app state data */
 typedef struct application_data {
     application_state state;
-    esp_timer_handle_t periodic_timer;
     led_strip_handle_t led_strip;
     TaskHandle_t data_query_task;
-    bool timer_is_armed;
     pixel_color_t current_pixel_color;
 } application_data_t;
 
 static application_data_t application_data;
 
 /* prototypes */
-static void periodic_timer_callback(void* arg);
 static void data_query_task(void *arg);
-static void request_stock_data_update(application_data_t *app_data);
 static void initialize_led_strip(application_data_t *app_data);
-static void start_timer(application_data_t *app_data);
-static void stop_timer(application_data_t *app_data);
 static void update_led_strip(pixel_color_t pixel_color, led_strip_handle_t led_strip);
 static void update_led_strip_pixels(const pixel_color_t pixels[LED_COUNT],
                                     led_strip_handle_t led_strip);
-static void query_stock_data_and_update_led_strip(application_data_t *app_data);
+static int64_t query_stock_data_and_update_led_strip(application_data_t *app_data);
 static void wifi_status_changed(wifi_setup_status_t status);
 static void show_usb_power_capability(usb_source_measurement_t measurement,
                                       led_strip_handle_t led_strip);
 static void show_firmware_version(led_strip_handle_t led_strip);
-void application_transition_to_state(application_state *current_state, application_state new_state);
-static bool fetch_quote(cnbc_quote_t *quote);
+static bool fetch_quote(cnbc_quote_t *quote, int64_t *next_us);
 
 static const char *LOG_TAG = "color-lamp-stand-app";
 static uint8_t maximum_led_brightness = 3;
 static SemaphoreHandle_t led_mutex;
 
-void application_transition_to_state(application_state *current_state, application_state new_state) {
-    ESP_LOGI(LOG_TAG, "*** Application state transition from %s to %s\n", application_state_label_for_value(*current_state), application_state_label_for_value(new_state));
-    *current_state = new_state;
+static void application_transition_to_state(application_data_t *app_data, application_state new_state)
+{
+    ESP_LOGI(LOG_TAG, "Application state transition from %s to %s",
+             application_state_label_for_value(app_data->state), application_state_label_for_value(new_state));
+    app_data->state = new_state;
+    // Only the latest connectivity change matters if Wi-Fi cycles during a request.
+    xTaskNotify(app_data->data_query_task, new_state, eSetValueWithOverwrite);
 }
 
 
@@ -109,8 +108,7 @@ void wifi_event_handler(void *event_handler_arg, esp_event_base_t event_base, in
         ESP_LOGI(LOG_TAG, "WIFI_EVENT_STA_CONNECTED");
     } else if (event_id == WIFI_EVENT_STA_DISCONNECTED) {
         ESP_LOGI(LOG_TAG, "WIFI_EVENT_STA_DISCONNECTED");
-        application_transition_to_state(&app_data->state, application_state_offline);
-        stop_timer(app_data);
+        application_transition_to_state(app_data, application_state_offline);
     }    
 }
 
@@ -121,12 +119,8 @@ void ip_event_handler(void *event_handler_arg, esp_event_base_t event_base, int3
     if (event_id == IP_EVENT_STA_GOT_IP) {
         ESP_LOGI(LOG_TAG, "IP_EVENT_STA_GOT_IP");
 
-        application_transition_to_state(&app_data->state, application_state_online);
-        request_stock_data_update(app_data);
-        start_timer(app_data);
-    } else if (0) {
-
-    }    
+        application_transition_to_state(app_data, application_state_online);
+    }
 
 }
 
@@ -143,13 +137,6 @@ void app_main(void)
     show_usb_power_capability(usb_source, application_data.led_strip);
     show_firmware_version(application_data.led_strip);
 
-    const esp_timer_create_args_t periodic_timer_args = {
-            .callback = &periodic_timer_callback,
-            .arg = (void *) &application_data,
-            .name = "periodic"
-    };
-
-    ESP_ERROR_CHECK(esp_timer_create(&periodic_timer_args, &application_data.periodic_timer));
     BaseType_t task_created = xTaskCreate(data_query_task, "data_query",
                                          DATA_QUERY_TASK_STACK_SIZE, &application_data,
                                          DATA_QUERY_TASK_PRIORITY,
@@ -163,9 +150,7 @@ void app_main(void)
                                                ip_event_handler, &application_data));
     wifi_manager_start_reset_button_monitor(wifi_status_changed);
 
-    application_transition_to_state(&application_data.state, application_state_online);
-    request_stock_data_update(&application_data);
-    start_timer(&application_data);
+    application_transition_to_state(&application_data, application_state_online);
 
 }
 
@@ -246,59 +231,40 @@ static void initialize_led_strip(application_data_t *app_data)
     ESP_ERROR_CHECK(led_mutex == NULL ? ESP_ERR_NO_MEM : ESP_OK);
 }
 
-static void start_timer(application_data_t *app_data) {
-    if (!app_data->timer_is_armed) {
-        ESP_LOGI(LOG_TAG, "Starting timer");
-#if LED_TEST_MODE
-        ESP_ERROR_CHECK(esp_timer_start_periodic(app_data->periodic_timer, 5 * 1000000));
-#else
-        ESP_ERROR_CHECK(esp_timer_start_periodic(app_data->periodic_timer, 10 * 60 * 1000000));
-#endif
-        app_data->timer_is_armed = true;
-    }
-}
-
-static void stop_timer(application_data_t *app_data) {
-    if (app_data->timer_is_armed) {
-        ESP_LOGI(LOG_TAG, "Stopping timer");
-        ESP_ERROR_CHECK(esp_timer_stop(app_data->periodic_timer));
-        app_data->timer_is_armed = false;
-    }
-}
-
-static void periodic_timer_callback(void* arg)
-{
-    int64_t time_since_boot = esp_timer_get_time();
-    ESP_LOGI(LOG_TAG, "Periodic timer called, time since boot: %lld us", time_since_boot);
-    application_data_t *app_data = arg;
-    request_stock_data_update(app_data);
-}
-
-static void request_stock_data_update(application_data_t *app_data)
-{
-    xTaskNotifyGive(app_data->data_query_task);
-}
-
 static void data_query_task(void *arg)
 {
     application_data_t *app_data = arg;
+    TickType_t wait = portMAX_DELAY;
     while (true) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        query_stock_data_and_update_led_strip(app_data);
+        uint32_t state;
+        if (xTaskNotifyWait(0, UINT32_MAX, &state, wait) && state == application_state_offline) {
+            wait = portMAX_DELAY;
+            continue;
+        }
+        // Keep the deadline anchored to the response even if the LEDs take time to fade.
+        int64_t next_us = query_stock_data_and_update_led_strip(app_data);
+        int64_t remaining_us = next_us - esp_timer_get_time();
+        wait = remaining_us > 0 ? pdMS_TO_TICKS((remaining_us + 999) / 1000) : 0;
         ESP_LOGI(LOG_TAG, "Data query task minimum free stack: %u bytes",
                  (unsigned int)uxTaskGetStackHighWaterMark(NULL));
     }
 }
 
-static void query_stock_data_and_update_led_strip(application_data_t *app_data) {
+static int64_t query_stock_data_and_update_led_strip(application_data_t *app_data) {
     ESP_LOGI(LOG_TAG, "Querying data");
 
     cnbc_quote_t quote;
 #if LED_TEST_MODE
     quote = (cnbc_quote_t){.session = "test", .change = esp_random() % 2 ? -1.0 : 1.0};
     bool valid = true;
+    int64_t next_us = esp_timer_get_time() + 5000000;
 #else
-    bool valid = fetch_quote(&quote);
+    int64_t next_us = 0;
+    bool valid = fetch_quote(&quote, &next_us);
+    if (!next_us) {
+        ESP_LOGW(LOG_TAG, "No usable HTTP Date, next quote in %d s", QUOTE_INTERVAL_SECONDS);
+        next_us = esp_timer_get_time() + QUOTE_INTERVAL_SECONDS * 1000000LL;
+    }
 #endif
 
     pixel_color_t new_color = pixel_color_white;
@@ -318,7 +284,7 @@ static void query_stock_data_and_update_led_strip(application_data_t *app_data) 
 
     if (pixel_color_equal(app_data->current_pixel_color, new_color)) {
         ESP_LOGI(LOG_TAG, "LEDs remain %s", color_name);
-        return;
+        return next_us;
     }
 
     int update_steps = ANIMATION_DURATION_SECONDS * ANIMATION_UPDATE_RATE_HZ;
@@ -333,6 +299,7 @@ static void query_stock_data_and_update_led_strip(application_data_t *app_data) 
 
     app_data->current_pixel_color = new_color;
     ESP_LOGI(LOG_TAG, "LEDs updated to %s", color_name);
+    return next_us;
 }
 
 static uint8_t apply_brightness(uint8_t channel, uint8_t brightness)
@@ -465,12 +432,19 @@ typedef struct {
     char body[QUOTE_BODY_LIMIT + 1];
     size_t length;
     bool overflow;
+    int64_t next_us;
 } quote_response_t;
 
 static esp_err_t collect_quote(esp_http_client_event_t *event)
 {
-    if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0) {
-        quote_response_t *response = event->user_data;
+    quote_response_t *response = event->user_data;
+    if (event->event_id == HTTP_EVENT_ON_HEADER && strcasecmp(event->header_key, "Date") == 0) {
+        int delay = seconds_to_next_quote(event->header_value);
+        if (delay) {
+            response->next_us = esp_timer_get_time() + delay * 1000000LL;
+            ESP_LOGI(LOG_TAG, "HTTP Date %s, next quarter hour in %d s", event->header_value, delay);
+        }
+    } else if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0) {
         size_t length = event->data_len;
         if (length > QUOTE_BODY_LIMIT - response->length) {
             response->overflow = true;
@@ -482,7 +456,7 @@ static esp_err_t collect_quote(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
-static bool fetch_quote(cnbc_quote_t *quote)
+static bool fetch_quote(cnbc_quote_t *quote, int64_t *next_us)
 {
     // JSON fields can span multiple HTTP callbacks. Keep the bounded body off the task stack.
     quote_response_t *response = calloc(1, sizeof(*response));
@@ -519,6 +493,9 @@ static bool fetch_quote(cnbc_quote_t *quote)
     } else {
         ESP_LOGI(LOG_TAG, "CNBC HTTP %d, %zu bytes", status, response->length);
         valid = cnbc_parse_quote(response->body, quote);
+        if (valid) {
+            *next_us = response->next_us;
+        }
     }
     esp_http_client_cleanup(client);
     free(response);

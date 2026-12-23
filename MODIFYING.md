@@ -181,7 +181,10 @@ not use Arduino or WLED. Its main pieces are:
 - To change the stock, look for the `STOCK_SYMBOL` definition in `main/`.
   The quote parser uses the market status in the JSON response to select
   the regular or extended session. After an ESP-IDF build, run `make test-quote`
-  on the host to check session selection and fallback behavior.
+  on the host to check session selection, fallback behavior, and refresh timing.
+- `main/quote_schedule.c` uses the HTTP `Date` header to schedule the next
+  request at :00, :15, :30, or :45 past the hour. If the request fails or
+  the date is missing or invalid, the stand waits 15 minutes before retrying.
 - `main/wifi_manager.c` owns saved credentials, normal Wi-Fi connection, the
   temporary setup access point, captive web portal, and BOOT-button reset.
 - `main/provisioning.html` is the setup page embedded in the firmware image.

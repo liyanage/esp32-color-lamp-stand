@@ -3,6 +3,24 @@
 #include <string.h>
 
 #include "cnbc_quote.h"
+#include "quote_schedule.h"
+
+static void check_schedule(void)
+{
+    assert(QUOTE_INTERVAL_SECONDS == 900);
+    char date[40];
+    for (int second = 0; second < 3600; ++second) {
+        snprintf(date, sizeof(date), "Wed, 23 Dec 2026 23:%02d:%02d GMT", second / 60, second % 60);
+        int delay = seconds_to_next_quote(date);
+        assert(delay > 0 && delay <= 900);
+        assert((second + delay) % 900 == 0);
+    }
+    assert(seconds_to_next_quote(NULL) == 0);
+    assert(seconds_to_next_quote("") == 0);
+    assert(seconds_to_next_quote("Wed, 23 Dec 2026 19:45:00 PST") == 0);
+    assert(seconds_to_next_quote("Wed, 23 Dec 2026 19:60:00 GMT") == 0);
+    assert(seconds_to_next_quote("Wed, 23 Dec 2026 19:44:60 GMT") == 0);
+}
 
 static void check_quote(const char *status, const char *regular, const char *extended,
                         const char *session, double change)
@@ -42,5 +60,6 @@ int main(void)
     cnbc_quote_t quote;
     assert(!cnbc_parse_quote("{\"FormattedQuoteResult\":", &quote));
     assert(!cnbc_parse_quote("{\"FormattedQuoteResult\":{\"FormattedQuote\":[]}}", &quote));
-    puts("CNBC quote tests passed");
+    check_schedule();
+    puts("Quote and schedule tests passed");
 }
