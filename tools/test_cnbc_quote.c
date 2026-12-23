@@ -5,21 +5,90 @@
 #include "cnbc_quote.h"
 #include "quote_schedule.h"
 
+#define SEC 1000000LL
+
+static void record_result(quote_schedule_t *schedule, int64_t now_us, bool valid,
+                          int status, const char *date, const char *retry_after)
+{
+    quote_response_time_t response = {.status = status};
+    quote_time_header(&response, "retry-after", retry_after, now_us);
+    quote_time_header(&response, "DATE", date, now_us);
+    quote_schedule_result(schedule, &response, valid, now_us);
+}
+
 static void check_schedule(void)
 {
-    assert(QUOTE_INTERVAL_SECONDS == 900);
     char date[40];
     for (int second = 0; second < 3600; ++second) {
         snprintf(date, sizeof(date), "Wed, 23 Dec 2026 23:%02d:%02d GMT", second / 60, second % 60);
-        int delay = seconds_to_next_quote(date);
-        assert(delay > 0 && delay <= 900);
-        assert((second + delay) % 900 == 0);
+        quote_schedule_t schedule = {0};
+        record_result(&schedule, 123456, true, 200, date, NULL);
+        assert(schedule.next_us == 123456 + (900 - second % 900) * SEC);
     }
-    assert(seconds_to_next_quote(NULL) == 0);
-    assert(seconds_to_next_quote("") == 0);
-    assert(seconds_to_next_quote("Wed, 23 Dec 2026 19:45:00 PST") == 0);
-    assert(seconds_to_next_quote("Wed, 23 Dec 2026 19:60:00 GMT") == 0);
-    assert(seconds_to_next_quote("Wed, 23 Dec 2026 19:44:60 GMT") == 0);
+    const char *invalid[] = {NULL, "", "Wed, 23 Dec 2026 19:45:00 PST",
+                             "Wed, 23 Dec 2026 19:60:00 GMT", "Wed, 23 Dec 2026 19:44:60 GMT"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        quote_schedule_t schedule = {0};
+        record_result(&schedule, 0, true, 200, invalid[i], NULL);
+        assert(schedule.utc_offset_us == 0 && schedule.next_us == 900 * SEC);
+    }
+}
+
+static void check_retries(void)
+{
+    quote_schedule_t schedule = {0};
+    const int delays[] = {10, 30, 60, 120, 300, 300, 300};
+    assert(quote_schedule_wakeup(&schedule, false) == INT64_MAX);
+    for (size_t i = 0; i < sizeof(delays) / sizeof(delays[0]); ++i) {
+        int64_t now = schedule.next_us;
+        record_result(&schedule, now, false, 0, NULL, NULL);
+        assert(schedule.next_us == now + delays[i] * SEC);
+        assert(!schedule.expires_us);
+    }
+    quote_schedule_reconnect(&schedule, 850 * SEC);
+    assert(schedule.next_us == 850 * SEC);
+    record_result(&schedule, 850 * SEC, true, 200, "Wed, 23 Dec 2026 20:29:48 GMT", NULL);
+    assert(schedule.next_us == 862 * SEC);
+    record_result(&schedule, 851 * SEC, false, 200, NULL, NULL);
+    assert(schedule.next_us == 861 * SEC);
+    record_result(&schedule, 861 * SEC, false, 0, NULL, NULL);
+    assert(schedule.next_us == 862 * SEC);
+    record_result(&schedule, 863 * SEC, true, 200, NULL, NULL);
+    assert(schedule.next_us == 1762 * SEC);
+    assert(schedule.expires_us == 2663 * SEC);
+}
+
+static void check_rate_limits_and_expiry(void)
+{
+    quote_schedule_t schedule = {0};
+    record_result(&schedule, 0, true, 200, "Wed, 23 Dec 2026 23:59:50 GMT", NULL);
+    record_result(&schedule, SEC, false, 429, NULL, " 3600\t");
+    assert(schedule.next_us == 3601 * SEC);
+    quote_schedule_reconnect(&schedule, 60 * SEC);
+    assert(schedule.next_us == 3601 * SEC);
+    assert(quote_schedule_wakeup(&schedule, true) == 1800 * SEC);
+    assert(quote_schedule_wakeup(&schedule, false) == 1800 * SEC);
+    assert(!quote_schedule_expire(&schedule, 1800 * SEC - 1));
+    assert(quote_schedule_expire(&schedule, 1800 * SEC));
+    assert(!quote_schedule_expire(&schedule, 1801 * SEC));
+    assert(quote_schedule_wakeup(&schedule, false) == INT64_MAX);
+    assert(quote_schedule_wakeup(&schedule, true) == 3601 * SEC);
+    record_result(&schedule, 3601 * SEC, true, 200, "Thu, 24 Dec 2026 00:59:51 GMT", NULL);
+    assert(schedule.next_us == 3610 * SEC && !schedule.not_before_us);
+
+    schedule = (quote_schedule_t){0};
+    record_result(&schedule, 0, false, 503, "Wed, 23 Dec 2026 23:59:50 GMT",
+                  "Thu, 24 Dec 2026 00:02:00 GMT");
+    assert(schedule.next_us == 130 * SEC);
+    record_result(&schedule, 130 * SEC, false, 429, NULL, "Thu, 24 Dec 2026 00:05:00 GMT");
+    assert(schedule.next_us == 310 * SEC);
+
+    const char *invalid[] = {"", "-60", "120s", "4294967296", "Wed, 23 Dec 2026 19:00:00 GMT"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        schedule = (quote_schedule_t){0};
+        record_result(&schedule, 0, false, 429, "Wed, 23 Dec 2026 20:00:00 GMT", invalid[i]);
+        assert(schedule.next_us == 10 * SEC && !schedule.not_before_us);
+    }
 }
 
 static void check_quote(const char *status, const char *regular, const char *extended,
@@ -61,5 +130,7 @@ int main(void)
     assert(!cnbc_parse_quote("{\"FormattedQuoteResult\":", &quote));
     assert(!cnbc_parse_quote("{\"FormattedQuoteResult\":{\"FormattedQuote\":[]}}", &quote));
     check_schedule();
+    check_retries();
+    check_rate_limits_and_expiry();
     puts("Quote and schedule tests passed");
 }

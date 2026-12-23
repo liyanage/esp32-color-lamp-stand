@@ -77,12 +77,13 @@ static void initialize_led_strip(application_data_t *app_data);
 static void update_led_strip(pixel_color_t pixel_color, led_strip_handle_t led_strip);
 static void update_led_strip_pixels(const pixel_color_t pixels[LED_COUNT],
                                     led_strip_handle_t led_strip);
-static int64_t query_stock_data_and_update_led_strip(application_data_t *app_data);
+static void query_stock_data(application_data_t *app_data, quote_schedule_t *schedule);
+static void show_quote(application_data_t *app_data, const cnbc_quote_t *quote);
 static void wifi_status_changed(wifi_setup_status_t status);
 static void show_usb_power_capability(usb_source_measurement_t measurement,
                                       led_strip_handle_t led_strip);
 static void show_firmware_version(led_strip_handle_t led_strip);
-static bool fetch_quote(cnbc_quote_t *quote, int64_t *next_us);
+static bool fetch_quote(cnbc_quote_t *quote, quote_response_time_t *response_time);
 
 static const char *LOG_TAG = "color-lamp-stand-app";
 static uint8_t maximum_led_brightness = 3;
@@ -231,60 +232,93 @@ static void initialize_led_strip(application_data_t *app_data)
     ESP_ERROR_CHECK(led_mutex == NULL ? ESP_ERR_NO_MEM : ESP_OK);
 }
 
+static TickType_t wait_until(int64_t deadline_us)
+{
+    if (deadline_us == INT64_MAX) {
+        return portMAX_DELAY;
+    }
+    int64_t remaining_us = deadline_us - esp_timer_get_time();
+    if (remaining_us <= 0) {
+        return 0;
+    }
+    // Long server cooldowns can exceed the range of a FreeRTOS tick count.
+    if (remaining_us > QUOTE_INTERVAL_SECONDS * 1000000LL) {
+        remaining_us = QUOTE_INTERVAL_SECONDS * 1000000LL;
+    }
+    return (remaining_us * configTICK_RATE_HZ + 999999) / 1000000;
+}
+
 static void data_query_task(void *arg)
 {
     application_data_t *app_data = arg;
-    TickType_t wait = portMAX_DELAY;
+    quote_schedule_t schedule = {0};
+    bool online = false;
     while (true) {
+        TickType_t wait = wait_until(quote_schedule_wakeup(&schedule, online));
         uint32_t state;
-        if (xTaskNotifyWait(0, UINT32_MAX, &state, wait) && state == application_state_offline) {
-            wait = portMAX_DELAY;
-            continue;
+        if (xTaskNotifyWait(0, UINT32_MAX, &state, wait)) {
+            online = state == application_state_online;
+            if (online) {
+                quote_schedule_reconnect(&schedule, esp_timer_get_time());
+            }
         }
-        // Keep the deadline anchored to the response even if the LEDs take time to fade.
-        int64_t next_us = query_stock_data_and_update_led_strip(app_data);
-        int64_t remaining_us = next_us - esp_timer_get_time();
-        wait = remaining_us > 0 ? pdMS_TO_TICKS((remaining_us + 999) / 1000) : 0;
-        ESP_LOGI(LOG_TAG, "Data query task minimum free stack: %u bytes",
-                 (unsigned int)uxTaskGetStackHighWaterMark(NULL));
+        if (online && esp_timer_get_time() >= schedule.next_us) {
+            query_stock_data(app_data, &schedule);
+            ESP_LOGI(LOG_TAG, "Data query task minimum free stack: %u bytes",
+                     (unsigned int)uxTaskGetStackHighWaterMark(NULL));
+        }
+        if (quote_schedule_expire(&schedule, esp_timer_get_time())) {
+            ESP_LOGW(LOG_TAG, "Last quote is %d minutes old", QUOTE_MAX_AGE_SECONDS / 60);
+            show_quote(app_data, NULL);
+        }
     }
 }
 
-static int64_t query_stock_data_and_update_led_strip(application_data_t *app_data) {
+static void query_stock_data(application_data_t *app_data, quote_schedule_t *schedule)
+{
     ESP_LOGI(LOG_TAG, "Querying data");
-
     cnbc_quote_t quote;
+    quote_response_time_t response_time = {0};
 #if LED_TEST_MODE
     quote = (cnbc_quote_t){.session = "test", .change = esp_random() % 2 ? -1.0 : 1.0};
     bool valid = true;
-    int64_t next_us = esp_timer_get_time() + 5000000;
 #else
-    int64_t next_us = 0;
-    bool valid = fetch_quote(&quote, &next_us);
-    if (!next_us) {
-        ESP_LOGW(LOG_TAG, "No usable HTTP Date, next quote in %d s", QUOTE_INTERVAL_SECONDS);
-        next_us = esp_timer_get_time() + QUOTE_INTERVAL_SECONDS * 1000000LL;
-    }
+    bool valid = fetch_quote(&quote, &response_time);
 #endif
+    int64_t now_us = esp_timer_get_time();
+    quote_schedule_result(schedule, &response_time, valid, now_us);
+#if LED_TEST_MODE
+    schedule->next_us = now_us + 5000000;
+#endif
+    long long delay_seconds = (schedule->next_us - now_us + 999999) / 1000000;
+    if (valid) {
+        ESP_LOGI(LOG_TAG, "%s session=%s change=%+.4f, next quote in %lld s",
+                 STOCK_SYMBOL, quote.session, quote.change, delay_seconds);
+        show_quote(app_data, &quote);
+    } else {
+        ESP_LOGW(LOG_TAG, "No valid quote for %s, retry in %lld s%s", STOCK_SYMBOL,
+                 delay_seconds, schedule->not_before_us ? " (Retry-After)" : "");
+        if (!schedule->expires_us) {
+            show_quote(app_data, NULL);
+        }
+    }
+}
 
+static void show_quote(application_data_t *app_data, const cnbc_quote_t *quote)
+{
     pixel_color_t new_color = pixel_color_white;
     const char *color_name = "white";
-    if (valid) {
-        ESP_LOGI(LOG_TAG, "%s session=%s change=%+.4f", STOCK_SYMBOL, quote.session, quote.change);
-        if (quote.change < 0) {
-            new_color = pixel_color_red;
-            color_name = "red";
-        } else if (quote.change > 0) {
-            new_color = pixel_color_green;
-            color_name = "green";
-        }
-    } else {
-        ESP_LOGW(LOG_TAG, "No valid quote for %s", STOCK_SYMBOL);
+    if (quote && quote->change < 0) {
+        new_color = pixel_color_red;
+        color_name = "red";
+    } else if (quote && quote->change > 0) {
+        new_color = pixel_color_green;
+        color_name = "green";
     }
 
     if (pixel_color_equal(app_data->current_pixel_color, new_color)) {
         ESP_LOGI(LOG_TAG, "LEDs remain %s", color_name);
-        return next_us;
+        return;
     }
 
     int update_steps = ANIMATION_DURATION_SECONDS * ANIMATION_UPDATE_RATE_HZ;
@@ -299,7 +333,6 @@ static int64_t query_stock_data_and_update_led_strip(application_data_t *app_dat
 
     app_data->current_pixel_color = new_color;
     ESP_LOGI(LOG_TAG, "LEDs updated to %s", color_name);
-    return next_us;
 }
 
 static uint8_t apply_brightness(uint8_t channel, uint8_t brightness)
@@ -432,17 +465,16 @@ typedef struct {
     char body[QUOTE_BODY_LIMIT + 1];
     size_t length;
     bool overflow;
-    int64_t next_us;
+    quote_response_time_t *time;
 } quote_response_t;
 
 static esp_err_t collect_quote(esp_http_client_event_t *event)
 {
     quote_response_t *response = event->user_data;
-    if (event->event_id == HTTP_EVENT_ON_HEADER && strcasecmp(event->header_key, "Date") == 0) {
-        int delay = seconds_to_next_quote(event->header_value);
-        if (delay) {
-            response->next_us = esp_timer_get_time() + delay * 1000000LL;
-            ESP_LOGI(LOG_TAG, "HTTP Date %s, next quarter hour in %d s", event->header_value, delay);
+    if (event->event_id == HTTP_EVENT_ON_HEADER) {
+        quote_time_header(response->time, event->header_key, event->header_value, esp_timer_get_time());
+        if (event->header_key && event->header_value && strcasecmp(event->header_key, "Date") == 0) {
+            ESP_LOGI(LOG_TAG, "HTTP Date %s", event->header_value);
         }
     } else if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0) {
         size_t length = event->data_len;
@@ -456,7 +488,7 @@ static esp_err_t collect_quote(esp_http_client_event_t *event)
     return ESP_OK;
 }
 
-static bool fetch_quote(cnbc_quote_t *quote, int64_t *next_us)
+static bool fetch_quote(cnbc_quote_t *quote, quote_response_time_t *response_time)
 {
     // JSON fields can span multiple HTTP callbacks. Keep the bounded body off the task stack.
     quote_response_t *response = calloc(1, sizeof(*response));
@@ -465,6 +497,7 @@ static bool fetch_quote(cnbc_quote_t *quote, int64_t *next_us)
         return false;
     }
 
+    response->time = response_time;
     char user_agent[64];
     snprintf(user_agent, sizeof(user_agent), "ColorLampStand/%s", esp_app_get_description()->version);
     esp_http_client_config_t config = {
@@ -486,6 +519,7 @@ static bool fetch_quote(cnbc_quote_t *quote, int64_t *next_us)
     bool valid = false;
     esp_err_t err = esp_http_client_perform(client);
     int status = esp_http_client_get_status_code(client);
+    response_time->status = status;
     if (err != ESP_OK) {
         ESP_LOGE(LOG_TAG, "CNBC request failed: %s", esp_err_to_name(err));
     } else if (status != 200 || response->overflow) {
@@ -493,9 +527,6 @@ static bool fetch_quote(cnbc_quote_t *quote, int64_t *next_us)
     } else {
         ESP_LOGI(LOG_TAG, "CNBC HTTP %d, %zu bytes", status, response->length);
         valid = cnbc_parse_quote(response->body, quote);
-        if (valid) {
-            *next_us = response->next_us;
-        }
     }
     esp_http_client_cleanup(client);
     free(response);

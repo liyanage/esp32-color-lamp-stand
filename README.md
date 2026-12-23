@@ -4,8 +4,11 @@
 
 This illuminated stand checks a stock quote when it connects to Wi-Fi and
 then every 15 minutes, aligned to the quarter hour. Its 32 LEDs glow green
-for a gain, red for a loss, and white when the price is unchanged or a quote
-is unavailable.
+for a gain, red for a loss, and white when the price is unchanged.
+
+If a refresh fails, the stand retries automatically and keeps the last color
+for up to 30 minutes from the last successful update. It shows white after
+that, or if the first request fails, until it gets a new quote.
 
 This is the default behavior, but you could modify the software to do something
 completely different or custom with the LEDs and the Internet connection.

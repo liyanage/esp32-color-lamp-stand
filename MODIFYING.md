@@ -182,9 +182,14 @@ not use Arduino or WLED. Its main pieces are:
   The quote parser uses the market status in the JSON response to select
   the regular or extended session. After an ESP-IDF build, run `make test-quote`
   on the host to check session selection, fallback behavior, and refresh timing.
-- `main/quote_schedule.c` uses the HTTP `Date` header to schedule the next
-  request at :00, :15, :30, or :45 past the hour. If the request fails or
-  the date is missing or invalid, the stand waits 15 minutes before retrying.
+- `main/quote_schedule.c` uses the HTTP `Date` header to align requests to
+  each quarter hour. It keeps the last time reference across failures. Without
+  one, a successful request schedules the next refresh in 15 minutes.
+  Failed requests retry after 10, 30, 60, and 120 seconds, then every five
+  minutes. An earlier quarter hour or Wi-Fi reconnect brings the retry forward.
+  HTTP 429 and 503 responses can postpone it with `Retry-After` in seconds
+  or as an HTTP date. An absolute date needs a current or previous time
+  reference. The last quote expires after 30 minutes even while offline.
 - `main/wifi_manager.c` owns saved credentials, normal Wi-Fi connection, the
   temporary setup access point, captive web portal, and BOOT-button reset.
 - `main/provisioning.html` is the setup page embedded in the firmware image.
