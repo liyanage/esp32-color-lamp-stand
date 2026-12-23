@@ -7,16 +7,27 @@ from the same GitHub Pages site. Console output stays in the browser.
 
 ## Publishing
 
-The Pages workflow builds on pushes to `master` that change the installer or
-workflow. It downloads published GitHub release assets and checks the file
-hashes, chip target, application offset and settings region. It publishes only
-the generated `dist/` directory. It does not rebuild the ESP-IDF project.
+1. Check that the new app supports the existing bootloader and partition
+   layout. Set `version.txt` to `X.Y.Z` before building the firmware.
+2. Create a draft GitHub release tagged `firmware-vX.Y.Z`. Attach
+   `color-lamp-X.Y.Z-app.bin` and `color-lamp-X.Y.Z-factory.bin`.
+3. Publish the release as stable. The release workflow starts **Publish
+   firmware installer** on `master`, the branch allowed to deploy to Pages.
 
-For a new release, review the partition layout, change the version and the
-two SHA-256 digests in `firmware.json`, and update the compatibility guidance
-in `installer.js`. Only use this update flow when the existing bootloader and
-partition table support the new app. The merged factory binary includes the
-erased settings region. Neither installation needs a whole-chip erase.
+Every build selects the highest stable firmware version, including builds
+triggered by installer changes on `master` or a manual run. Drafts, prereleases
+and PCB releases are ignored. There is no installer version file to edit.
+
+The build checks both downloads against GitHub's SHA-256 asset digests. It
+also checks the ESP32-S3 target, embedded project and version, partition table,
+app size and placement, and erased settings region. The browser checks the
+selected image again before flashing. A partition layout change requires
+reviewing update compatibility and updating the checks in `firmware.mjs`.
+
+If the newest release is incomplete or fails validation, the live site stays
+unchanged. Fix the assets, then run **Publish firmware installer** on `master`
+from GitHub Actions. Use the same workflow if a release is published by
+another workflow using `GITHUB_TOKEN`, which suppresses the release trigger.
 
 ## Local development
 
@@ -29,10 +40,19 @@ env -i PATH="$PATH" HOME="$cache" NPM_CONFIG_USERCONFIG="$PWD/.npmrc" \
   NPM_CONFIG_GLOBALCONFIG=/dev/null NPM_CONFIG_CACHE="$cache/cache" \
   npm ci --registry=https://registry.npmjs.org/ --ignore-scripts
 node build.mjs
+node --test firmware.test.mjs
 python3 -m http.server 8458 --bind 127.0.0.1 --directory dist
 ```
 
-Pass a directory of downloaded release assets to `node build.mjs` to build
-offline. Run `node test.mjs` from another terminal in this directory to exercise
-the UI with a simulated port in Edge, or set `BROWSER=chrome` to use Chrome.
-The test accepts a deployed page URL as its optional argument.
+For an offline build, save both binaries and the corresponding GitHub release
+metadata in one directory. For example, with the binaries in `/tmp/images`,
+run the following from this repository.
+
+```sh
+gh api repos/{owner}/{repo}/releases/tags/firmware-v2.3.0 > /tmp/images/release.json
+node build.mjs /tmp/images
+```
+
+Run `node test.mjs` from another terminal in this directory to exercise the UI
+with a simulated port in Edge, or set `BROWSER=chrome` to use Chrome. The test
+accepts a deployed page URL and compares it with the local build.

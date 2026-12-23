@@ -6,6 +6,7 @@ on:
     paths:
       - 'installer/**'
       - '.github/workflows/installer.yml'
+      - '.github/workflows/firmware-release.yml'
   workflow_dispatch:
 
 permissions:
@@ -25,11 +26,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Install dependencies
+        working-directory: installer
+        run: npm ci --ignore-scripts --registry=https://registry.npmjs.org/
       - name: Build with verified release images
         working-directory: installer
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          npm ci --ignore-scripts --registry=https://registry.npmjs.org/
           node build.mjs
+          node --test firmware.test.mjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: installer/dist

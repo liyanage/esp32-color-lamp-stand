@@ -1,46 +1,32 @@
 import { build } from "esbuild";
-import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { join } from "node:path";
-import { strict as assert } from "node:assert";
+import { downloadImage, latestFirmware, listReleases, verifyImages } from "./firmware.mjs";
 
-const config = JSON.parse(await readFile("firmware.json"));
-const { version } = config;
 const source = process.argv[2];
-const release = "https://github.com/liyanage/esp32-color-lamp-stand/releases";
-const assets = {};
+const releases = source
+  ? [JSON.parse(await readFile(join(source, "release.json")))]
+  : await listReleases();
+const firmware = latestFirmware(releases);
+const { version } = firmware;
+console.log(`Building installer for firmware-v${version}`);
 const binaries = {};
+for (const kind of ["app", "factory"]) {
+  const { name } = firmware[kind];
+  binaries[kind] = source ? await readFile(join(source, name)) : await downloadImage(version, name);
+}
+verifyImages(firmware, binaries);
 
 await mkdir("dist", { recursive: true });
-for (const kind of ["app", "factory"]) {
-  const { offset, sha256 } = config[kind];
-  const name = `color-lamp-${version}-${kind}.bin`;
-  let data;
-  if (source) {
-    data = await readFile(join(source, name));
-  } else {
-    const response = await fetch(`${release}/download/firmware-v${version}/${name}`);
-    if (!response.ok) throw new Error(`${name} download failed (${response.status})`);
-    data = Buffer.from(await response.arrayBuffer());
-  }
-  assert.equal(createHash("sha256").update(data).digest("hex"), sha256, name);
-  assert.equal(data[0], 0xe9, "Expected an Espressif image");
-  assert.equal(data.readUInt16LE(12), 9, "Expected an ESP32-S3 image");
-  assets[kind] = { name, offset, sha256 };
-  binaries[kind] = data;
-}
-assert.equal(assets.factory.offset, 0);
-assert.equal(assets.app.offset, 0x10000);
-assert(binaries.factory.subarray(assets.app.offset).equals(binaries.app));
-assert(binaries.factory.subarray(0x9000, 0xf000).every(byte => byte === 0xff));
+await writeFile("dist/firmware.json", JSON.stringify(firmware, null, 2) + "\n");
 for (const [kind, data] of Object.entries(binaries)) {
-  await writeFile(join("dist", assets[kind].name), data);
+  await writeFile(join("dist", firmware[kind].name), data);
 }
 
 await build({
   entryPoints: ["installer.js"],
   outfile: "dist/installer.js",
-  define: { FIRMWARE: JSON.stringify({ version, ...assets }) },
+  define: { FIRMWARE: JSON.stringify(firmware) },
   format: "esm",
   bundle: true,
   minify: true,

@@ -1,0 +1,20 @@
+name: Refresh installer on firmware release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  refresh:
+    if: startsWith(github.event.release.tag_name, 'firmware-v') && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    steps:
+      # The Pages environment accepts deployments from master only, not release tags.
+      - name: Start the installer workflow on master
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run installer.yml --repo "$GITHUB_REPOSITORY" --ref master

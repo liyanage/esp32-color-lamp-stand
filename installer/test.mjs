@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 
-const config = JSON.parse(await readFile("firmware.json"));
+const config = JSON.parse(await readFile("dist/firmware.json"));
 const browser = await chromium.launch({
   channel: process.env.BROWSER || "msedge",
   args: ["--disable-gpu"],
@@ -57,6 +57,8 @@ try {
 
   const url = process.argv[2] || "http://127.0.0.1:8458/";
   await page.goto(url);
+  assert.equal(await page.locator(".release").getAttribute("href"),
+    `https://github.com/liyanage/esp32-color-lamp-stand/releases/tag/firmware-v${config.version}`);
   const click = selector => page.locator(selector).click();
   const writes = () => page.evaluate(() => window.writes);
   const checkResult = async title => {

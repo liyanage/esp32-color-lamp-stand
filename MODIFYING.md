@@ -205,6 +205,10 @@ with this file; PCB tags do not affect the firmware version. Editing the file
 automatically triggers build reconfiguration. The LED version display supports
 values from 0 to 32 for each part; other versions are logged but not displayed.
 
+Publishing a stable firmware release updates the GitHub Pages installer
+automatically. Follow the [installer publishing steps](installer/README.md#publishing)
+to attach both images before publishing.
+
 ### Fixed hardware connections and power limits
 
 The hardware fixes these firmware-facing GPIO choices:

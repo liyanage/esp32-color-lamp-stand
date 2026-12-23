@@ -32,7 +32,7 @@ function showInstall(factory) {
   $("#title").textContent = factory ? "Factory install" : "Update firmware";
   $("#description").textContent = factory
     ? `Install the complete v${firmware.version} image on a new or existing Color Lamp Stand.`
-    : `Update a stand running the standard 2.2.0 or 2.3.0 firmware to v${firmware.version}. Your Wi-Fi settings will be kept.`;
+    : `Update a stand running the standard firmware (v2.2.0 or later) to v${firmware.version}. Your Wi-Fi settings will be kept.`;
   consent.checked = false;
   consent.disabled = !factory;
   $("label").hidden = !factory;
