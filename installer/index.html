@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7fb">
+  <meta name="description" content="Update your Color Lamp Stand, install firmware on a new board, or read its serial logs over USB.">
+  <title>Firmware installer · Color Lamp Stand</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="installer.js"></script>
+</head>
+<body>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+    <symbol id="external" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1zm0 0v14"/></symbol>
+  </svg>
+  <header>
+    <div class="brand"><img src="mark.svg" width="36" height="36" alt="">Color Lamp Stand</div>
+    <nav aria-label="Resources">
+      <a href="https://github.com/liyanage/esp32-color-lamp-stand/blob/master/README.md"><svg><use href="#book"/></svg>User guide</a>
+      <a href="https://github.com/liyanage/esp32-color-lamp-stand">GitHub<svg><use href="#external"/></svg></a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <div class="spec">ESP32-S3 <span>·</span> 8 MB FLASH</div>
+        <h1>Firmware installer</h1>
+        <p>Connect your stand with a USB-C data cable, then choose an action below.</p>
+        <a class="release" href="https://github.com/liyanage/esp32-color-lamp-stand/releases/tag/firmware-v{{version}}">
+          <svg viewBox="0 0 24 24"><path d="M3 4h10l9 9-9 9-10-10Z"/><circle cx="8" cy="9" r="1"/></svg>
+          v{{version}} release notes <svg><use href="#external"/></svg>
+        </a>
+      </div>
+      <img src="stand.svg" alt="" width="540" height="320">
+    </section>
+    <div id="notice" role="status">Loading ESP Web Tools… If this message stays here, enable JavaScript and reload.</div>
+    <section class="actions" aria-label="Device actions">
+      <article>
+        <svg class="tile update" viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>
+        <div><h2>Update firmware</h2><p>Install v{{version}} and keep your saved Wi-Fi settings.</p></div>
+        <button id="update" class="primary" disabled>Update <svg><use href="#next"/></svg></button>
+      </article>
+      <article>
+        <svg class="tile factory" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Zm-9 5 9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg>
+        <div><h2>Factory install</h2><p>Set up a new board or start over. Clears saved Wi-Fi settings.</p></div>
+        <button id="factory" disabled>Install <svg><use href="#next"/></svg></button>
+      </article>
+      <article>
+        <svg class="tile terminal" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
+        <div><h2>Serial console</h2><p>View live logs over USB without installing firmware.</p></div>
+        <button id="console" disabled>Open console <svg><use href="#next"/></svg></button>
+      </article>
+    </section>
+    <details>
+      <summary><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .4-1 .9-1 2m0 3h.01"/></svg>Trouble connecting?<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <p>Use Chrome or Edge on a computer. Connect just one stand, close other serial monitors and select <strong>USB JTAG/serial debug unit</strong> in the port picker. On a Mac the port name starts with <code>cu.usbmodem</code>.</p>
+      <p>If no port appears, try another USB data cable. To enter programming mode, hold BOOT, tap RESET, then release BOOT and try again. <a href="https://github.com/liyanage/esp32-color-lamp-stand/blob/master/MODIFYING.md#if-usb-flashing-does-not-work">USB recovery guide</a></p>
+    </details>
+  </main>
+  <footer>
+    <span>Powered by <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a></span>
+    <a href="licenses.txt">Licenses</a>
+  </footer>
+  <dialog id="install" aria-labelledby="title">
+    <h2 id="title"></h2>
+    <p id="description"></p>
+    <form>
+      <label hidden><input type="checkbox" required> I understand this clears saved Wi-Fi settings.</label>
+      <p>Select the stand’s <strong>USB JTAG/serial debug unit</strong>. Installation starts as soon as you select the port. Keep the cable connected until it finishes.</p>
+      <div class="controls"><button type="button" id="cancel" autofocus>Cancel</button><button id="confirm" class="primary"></button></div>
+    </form>
+    <progress hidden max="100" aria-label="Firmware installation"></progress>
+    <p id="status" role="status"></p>
+    <div class="controls" id="end" hidden>
+      <a href="https://github.com/liyanage/esp32-color-lamp-stand/blob/master/README.md#wi-fi-configuration">Wi-Fi setup guide</a>
+      <button id="done">Close</button>
+    </div>
+  </dialog>
+  <dialog id="monitor" aria-labelledby="console-title">
+    <h2 id="console-title">Serial console</h2>
+    <p id="port-status" role="status"></p>
+    <div id="output"></div>
+    <div class="controls"><button id="save">Save log</button><button id="reset">Restart stand</button><button id="disconnect">Disconnect</button></div>
+  </dialog>
+</body>
+</html>

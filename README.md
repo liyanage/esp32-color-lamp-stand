@@ -12,6 +12,14 @@ firmware and cannot be changed through the Wi-Fi setup page.
 This is the default behavior, but you could modify the software to do something
 completely different or custom with the LEDs and the Internet connection.
 
+## Update firmware
+
+Open the [firmware installer](https://liyanage.github.io/esp32-color-lamp-stand/)
+in desktop Chrome or Edge and connect the stand with a USB-C data cable.
+Choose **Update firmware** to keep saved Wi-Fi settings, **Factory install**
+to start over, or **Serial console** to read the logs. Select the stand's
+**USB JTAG/serial debug unit** when the browser asks for a port.
+
 ## Hardware
 
 You need:
