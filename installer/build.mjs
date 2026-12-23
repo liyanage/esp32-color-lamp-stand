@@ -49,7 +49,7 @@ await build({
 
 const html = await readFile("index.html", "utf8");
 await writeFile("dist/index.html", html.replaceAll("{{version}}", version));
-for (const file of ["style.css", "stand.svg", "mark.svg"]) {
+for (const file of ["style.css", "stand.webp", "mark.svg"]) {
   await copyFile(file, join("dist", file));
 }
 const licenses = [];
