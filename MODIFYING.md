@@ -176,12 +176,12 @@ not use Arduino or WLED. Its main pieces are:
 
 - `main/main.c` starts the hardware, configures Espressif's RMT/DMA-backed
   LED-strip driver, displays the USB power indication and firmware version,
-  reacts to Wi-Fi state changes, retrieves the CNBC quote, and drives the LED
+  reacts to Wi-Fi state changes, retrieves the stock quote, and drives the LED
   effect.
-- `main/cnbc_quote.h` defines the stock symbol. `main/cnbc_quote.c` parses
-  CNBC's JSON and selects the regular or extended session using the market
-  status in the response. After an ESP-IDF build, run `make test-quote` on
-  the host to check session selection and fallback behavior.
+- To change the stock, look for the `STOCK_SYMBOL` definition in `main/`.
+  The quote parser uses the market status in the JSON response to select
+  the regular or extended session. After an ESP-IDF build, run `make test-quote`
+  on the host to check session selection and fallback behavior.
 - `main/wifi_manager.c` owns saved credentials, normal Wi-Fi connection, the
   temporary setup access point, captive web portal, and BOOT-button reset.
 - `main/provisioning.html` is the setup page embedded in the firmware image.
