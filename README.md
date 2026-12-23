@@ -1,8 +1,8 @@
 # Color Lamp Stand — User Guide
 
-This illuminated stand connects to Wi-Fi and checks Apple's stock (AAPL) on
-CNBC every five minutes. Its 32 LEDs glow green for a gain, red for a loss,
-and white when the price is unchanged or a quote is unavailable.
+This illuminated stand checks Apple's stock (AAPL) on CNBC when it connects
+to Wi-Fi and every ten minutes while online. Its 32 LEDs glow green for a gain,
+red for a loss, and white when the price is unchanged or a quote is unavailable.
 
 During regular trading, the lamp shows the regular session's change. Outside
 regular hours, it shows the pre-market or after-hours change when available,

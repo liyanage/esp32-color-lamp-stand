@@ -252,7 +252,7 @@ static void start_timer(application_data_t *app_data) {
 #if LED_TEST_MODE
         ESP_ERROR_CHECK(esp_timer_start_periodic(app_data->periodic_timer, 5 * 1000000));
 #else
-        ESP_ERROR_CHECK(esp_timer_start_periodic(app_data->periodic_timer, 5 * 60 * 1000000));
+        ESP_ERROR_CHECK(esp_timer_start_periodic(app_data->periodic_timer, 10 * 60 * 1000000));
 #endif
         app_data->timer_is_armed = true;
     }
