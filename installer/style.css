@@ -10,10 +10,10 @@
 body { margin: auto; width: min(984px, 91%) }
 [hidden] { display: none !important }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
-header, nav, .brand, a, button, summary, footer, .controls, label { display: flex; align-items: center; gap: 8px }
+header, nav, a, button, summary, footer, .controls, label { display: flex; align-items: center; gap: 8px }
 header, footer { justify-content: space-between }
 header { height: 96px }
-.brand { font-weight: 690; font-size: 20px; letter-spacing: -.7px; gap: 12px }
+.brand { font-weight: 690; font-size: 20px; letter-spacing: -.7px }
 nav { gap: 30px }
 a { color: var(--blue); font-size: 14px; font-weight: 550; text-decoration: none }
 nav a { color: #394158 }
@@ -25,7 +25,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px soli
   overflow: hidden;
   background: linear-gradient(100deg, #f5efe6, #eae2d7 32%, transparent 55%), #d1c9bc;
   border-radius: 24px;
-  padding: 46px 50px;
+  padding: 61px 50px;
   color: #222237;
 }
 .hero img {
@@ -33,9 +33,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px soli
   width: 49%; height: 100%; object-fit: cover;
   mask-image: linear-gradient(to right, transparent, black 9%);
 }
-.spec { font: 600 12px/1.4 ui-monospace, "SFMono-Regular", Consolas, monospace; letter-spacing: 1.4px; color: #8e422b }
-.spec span { margin: 0 4px }
-h1 { margin: 13px 0 12px; font-size: clamp(34px, 4.6vw, 49px); letter-spacing: -.05em; line-height: 1.1 }
+h1 { margin: 0 0 12px; font-size: clamp(34px, 4.6vw, 49px); letter-spacing: -.05em; line-height: 1.1 }
 h2 { margin: 0; font-size: 20px; letter-spacing: -.55px; font-weight: 650 }
 p { margin: 6px 0 0; color: var(--muted); line-height: 1.5; font-size: 15px }
 .hero p { color: #554d49; max-width: min(375px, 50%); font-size: 17px }
@@ -84,18 +82,17 @@ progress { display: block; width: 100%; margin-top: 24px; accent-color: var(--bl
 ewt-console { height: min(52vh, 510px) }
 #save { margin-right: auto }
 @media (max-width: 840px) {
-  .hero { padding: 34px }
+  .hero { padding-inline: 34px }
   .actions { padding: 0 22px }
   article { gap: 16px; padding: 23px 0 }
 }
 @media (min-width: 681px) and (max-width: 960px) {
-  .hero { padding-block: calc(9vw - 42px) }
+  .hero { padding-block: calc(9vw - 27px) }
   .hero p { font-size: 15px }
 }
 @media (max-width: 680px) {
   header { height: 75px }
-  .brand { font-size: 17px; gap: 8px }
-  .brand img { width: 30px; height: 30px }
+  .brand { font-size: 17px }
   nav { gap: 12px }
   nav a { font-size: 13px }
   nav svg { display: none }
