@@ -6,11 +6,6 @@ This illuminated stand checks a stock quote when it connects to Wi-Fi and
 every ten minutes while online. Its 32 LEDs glow green for a gain, red for a
 loss, and white when the price is unchanged or a quote is unavailable.
 
-During regular trading, the lamp shows the regular session's change. Outside
-regular hours, it shows the pre-market or after-hours change when available,
-falling back to the regular session's change. The stock is selected in the
-firmware and cannot be changed through the Wi-Fi setup page.
-
 This is the default behavior, but you could modify the software to do something
 completely different or custom with the LEDs and the Internet connection.
 
