@@ -1,5 +1,7 @@
 # Color Lamp Stand — User Guide
 
+<img src="installer/stand.webp" alt="Color Lamp Stand glowing coral" width="560">
+
 This illuminated stand checks a stock quote when it connects to Wi-Fi and
 every ten minutes while online. Its 32 LEDs glow green for a gain, red for a
 loss, and white when the price is unchanged or a quote is unavailable.
