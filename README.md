@@ -3,8 +3,9 @@
 <img src="installer/stand.webp" alt="Color Lamp Stand glowing coral" width="560">
 
 This illuminated stand checks a stock quote when it connects to Wi-Fi and
-then every 15 minutes, aligned to the quarter hour. Its 32 LEDs glow green
-for a gain, red for a loss, and white when the price is unchanged.
+then every 15 minutes, aligned to the quarter hour. Its 32 LEDs show how the
+price compares with the previous trading day's close, including after hours.
+Green means higher, red means lower, and white means unchanged.
 
 If a refresh fails, the stand retries automatically and keeps the last color
 for up to 30 minutes from the last successful update. It shows white after

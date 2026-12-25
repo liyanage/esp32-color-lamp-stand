@@ -12,22 +12,22 @@ static const char *string_field(const cJSON *object, const char *key)
     return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(object, key));
 }
 
-static bool read_change(const cJSON *object, double *change)
+static bool read_number(const cJSON *object, const char *key, double *value)
 {
-    const cJSON *field = cJSON_GetObjectItemCaseSensitive(object, "change");
+    const cJSON *field = cJSON_GetObjectItemCaseSensitive(object, key);
     if (cJSON_IsNumber(field)) {
-        *change = field->valuedouble;
+        *value = field->valuedouble;
     } else if (cJSON_IsString(field)) {
         char *end;
         errno = 0;
-        *change = strtod(field->valuestring, &end);
+        *value = strtod(field->valuestring, &end);
         if (errno || end == field->valuestring || *end != '\0') {
             return false;
         }
     } else {
         return false;
     }
-    return isfinite(*change);
+    return isfinite(*value);
 }
 
 static bool select_session(const cJSON *regular, cnbc_quote_t *quote)
@@ -43,16 +43,24 @@ static bool select_session(const cJSON *regular, cnbc_quote_t *quote)
     // A previous extended quote can remain in the response during regular trading.
     const cJSON *extended = cJSON_GetObjectItemCaseSensitive(regular, "ExtendedMktQuote");
     const char *type = string_field(extended, "type");
-    bool pre = type && strcmp(type, "PRE_MKT") == 0;
-    bool post = type && strcmp(type, "POST_MKT") == 0;
-    if ((pre || post) && (strcmp(status, type) == 0 || strcmp(status, "CLOSED") == 0) &&
-        read_change(extended, &quote->change)) {
-        quote->session = pre ? "pre-market" : "after-hours";
-        return true;
+    if (type && (strcmp(status, type) == 0 || strcmp(status, "CLOSED") == 0)) {
+        if (strcmp(type, "PRE_MKT") == 0 && read_number(extended, "change", &quote->change)) {
+            quote->session = "pre-market";
+            return true;
+        }
+        // The reported after-hours change starts at today's close, not the previous day's.
+        double last, previous_close;
+        if (strcmp(type, "POST_MKT") == 0 &&
+            read_number(extended, "last", &last) && last > 0 &&
+            read_number(regular, "previous_day_closing", &previous_close) && previous_close > 0) {
+            quote->session = "after-hours";
+            quote->change = last - previous_close;
+            return true;
+        }
     }
 
     quote->session = "regular";
-    return read_change(regular, &quote->change);
+    return read_number(regular, "change", &quote->change);
 }
 
 bool cnbc_parse_quote(const char *json, cnbc_quote_t *quote)

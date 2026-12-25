@@ -179,9 +179,11 @@ not use Arduino or WLED. Its main pieces are:
   reacts to Wi-Fi state changes, retrieves the stock quote, and drives the LED
   effect.
 - To change the stock, look for the `STOCK_SYMBOL` definition in `main/`.
-  The quote parser uses the market status in the JSON response to select
-  the regular or extended session. After an ESP-IDF build, run `make test-quote`
-  on the host to check session selection, fallback behavior, and refresh timing.
+  The parser uses the reported change during regular and pre-market trading.
+  After hours it subtracts the previous trading day's close from the latest
+  extended price. If either price is unavailable, it uses the regular session's
+  change. After an ESP-IDF build, run `make test-quote` on the host to check
+  session selection, price comparisons, fallback behavior, and refresh timing.
 - `main/quote_schedule.c` uses the HTTP `Date` header to align requests to
   each quarter hour. It keeps the last time reference across failures. Without
   one, a successful request schedules the next refresh in 15 minutes.

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -91,40 +92,47 @@ static void check_rate_limits_and_expiry(void)
     }
 }
 
-static void check_quote(const char *status, const char *regular, const char *extended,
-                        const char *session, double change)
+static void check_quote(const char *status, const char *regular, const char *previous_close,
+                        const char *extended, const char *session, double change)
 {
     char json[512];
     int length = snprintf(json, sizeof(json),
         "{\"FormattedQuoteResult\":{\"FormattedQuote\":[{"
         "\"symbol\":\"" STOCK_SYMBOL "\",\"code\":0,\"curmktstatus\":\"%s\","
-        "\"ExtendedMktQuote\":%s,\"change\":%s}]}}", status, extended, regular);
+        "\"previous_day_closing\":%s,\"ExtendedMktQuote\":%s,\"change\":%s}]}}",
+        status, previous_close, extended, regular);
     assert(length > 0 && (size_t)length < sizeof(json));
     cnbc_quote_t quote;
     bool valid = cnbc_parse_quote(json, &quote);
     assert(valid == (session != NULL));
     if (valid) {
         assert(strcmp(quote.session, session) == 0);
-        assert(quote.change == change);
+        assert(change == 0 ? quote.change == 0 : fabs(quote.change - change) < 1e-9);
     }
 }
 
 int main(void)
 {
     const char *pre = "{\"type\":\"PRE_MKT\",\"change\":\"-1.25\"}";
-    const char *post = "{\"type\":\"POST_MKT\",\"change\":\"+0.02\"}";
-    check_quote("REG_MKT", "\"-0.47\"", post, "regular", -0.47);
-    check_quote("PRE_MKT", "0.47", pre, "pre-market", -1.25);
-    check_quote("POST_MKT", "\"-0.47\"", post, "after-hours", 0.02);
-    check_quote("CLOSED", "-0.47", post, "after-hours", 0.02);
-    check_quote("PRE_MKT", "-0.47", post, "regular", -0.47);
-    check_quote("POST_MKT", "\"-0.47\"", "null", "regular", -0.47);
-    check_quote("POST_MKT", "0.47", "{\"type\":\"POST_MKT\",\"change\":\"N/A\"}",
-                "regular", 0.47);
-    check_quote("POST_MKT", "-1", "{\"type\":\"POST_MKT\",\"change\":\"0.00\"}",
-                "after-hours", 0);
-    check_quote("REG_MKT", "\"-1%\"", post, NULL, 0);
-    check_quote("REG_MKT", "\"NaN\"", "null", NULL, 0);
+    const char *post = "{\"type\":\"POST_MKT\",\"last\":\"345.53\",\"change\":\"-0.14\"}";
+    check_quote("REG_MKT", "\"-0.47\"", "342.43", post, "regular", -0.47);
+    check_quote("PRE_MKT", "0.47", "342.43", pre, "pre-market", -1.25);
+    check_quote("PRE_MKT", "-0.47", "342.43", post, "regular", -0.47);
+    check_quote("POST_MKT", "\"+3.24\"", "\"342.43\"", post, "after-hours", 3.10);
+    check_quote("CLOSED", "3.24", "342.43", post, "after-hours", 3.10);
+    check_quote("POST_MKT", "-1", "100", "{\"type\":\"POST_MKT\",\"last\":99.5,\"change\":0.5}",
+                "after-hours", -0.5);
+    check_quote("POST_MKT", "1", "100", "{\"type\":\"POST_MKT\",\"last\":100}", "after-hours", 0);
+    check_quote("POST_MKT", "1", "100", "{\"type\":\"POST_MKT\",\"last\":99}", "after-hours", -1);
+    check_quote("POST_MKT", "\"-0.47\"", "100", "null", "regular", -0.47);
+    check_quote("POST_MKT", "0.47", "100", "{\"type\":\"POST_MKT\",\"change\":-1}", "regular", 0.47);
+    check_quote("POST_MKT", "0.47", "100", "{\"type\":\"POST_MKT\",\"last\":\"N/A\"}", "regular", 0.47);
+    check_quote("POST_MKT", "0.47", "100", "{\"type\":\"POST_MKT\",\"last\":0}", "regular", 0.47);
+    check_quote("POST_MKT", "3.24", "null", post, "regular", 3.24);
+    check_quote("POST_MKT", "3.24", "0", post, "regular", 3.24);
+    check_quote("POST_MKT", "null", "\"NaN\"", post, NULL, 0);
+    check_quote("REG_MKT", "\"-1%\"", "100", post, NULL, 0);
+    check_quote("REG_MKT", "\"NaN\"", "100", "null", NULL, 0);
 
     cnbc_quote_t quote;
     assert(!cnbc_parse_quote("{\"FormattedQuoteResult\":", &quote));
